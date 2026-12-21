@@ -1,6 +1,10 @@
 import { Sequelize } from 'sequelize';
 import { env } from './env';
 
+if (!env.dbUrl) {
+  throw new Error('Falta configurar la variable de entorno DB_URL.');
+}
+
 const dialectOptions = env.dbSsl
   ? {
       ssl: {
@@ -10,16 +14,8 @@ const dialectOptions = env.dbSsl
     }
   : undefined;
 
-export const sequelize = env.databaseUrl
-  ? new Sequelize(env.databaseUrl, {
-      dialect: 'postgres',
-      logging: false,
-      dialectOptions,
-    })
-  : new Sequelize(env.db.name, env.db.user, env.db.password, {
-      host: env.db.host,
-      port: env.db.port,
-      dialect: 'postgres',
-      logging: false,
-      dialectOptions,
-    });
+export const sequelize = new Sequelize(env.dbUrl, {
+  dialect: 'postgres',
+  logging: false,
+  dialectOptions,
+});
