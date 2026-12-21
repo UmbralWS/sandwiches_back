@@ -13,7 +13,7 @@ import {
 } from '../models';
 import { AppError } from '../middlewares/errorHandler';
 import { calculateOrderQuote } from '../services/pricingService';
-import { env } from '../config/env';
+import { uploadImageBuffer } from '../services/cloudinaryService';
 
 const quoteSchema = z.object({
   sizeId: z.number().int().positive(),
@@ -39,12 +39,7 @@ export async function uploadProductImage(
     if (!req.file) {
       throw new AppError('Seleccioná una imagen para subir.');
     }
-    const baseUrl = env.backendUrl
-      ? env.backendUrl.replace(/\/+$/, '')
-      : env.serveFrontend && env.nodeEnv === 'production'
-        ? ''
-        : `${req.protocol}://${req.get('host')}`;
-    const imageUrl = `${baseUrl}/uploads/${req.file.filename}`;
+    const imageUrl = await uploadImageBuffer(req.file.buffer);
     res.status(201).json({ imageUrl });
   } catch (err) {
     next(err);

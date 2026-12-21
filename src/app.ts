@@ -5,7 +5,6 @@ import cors from 'cors';
 import { env } from './config/env';
 import routes from './routes';
 import { errorHandler } from './middlewares/errorHandler';
-import { uploadsDir } from './middlewares/uploadImage';
 
 const app = express();
 
@@ -38,7 +37,6 @@ app.use(
   })
 );
 app.use(express.json());
-app.use('/uploads', express.static(uploadsDir));
 
 app.use('/api', routes);
 
