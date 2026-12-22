@@ -1,12 +1,4 @@
-import { Op } from 'sequelize';
-import {
-  Flavor,
-  FlavorCategory,
-  PackPrice,
-  Size,
-  SizePack,
-  StoreSettings,
-} from '../models';
+import { prisma } from '../config/prisma';
 import { AppError } from '../middlewares/errorHandler';
 
 export interface QuoteItemInput {
@@ -61,21 +53,21 @@ export async function calculateOrderQuote(
   input: QuoteInput
 ): Promise<QuoteResult> {
   const [size, pack, category, packPrice, settings] = await Promise.all([
-    Size.findOne({ where: { id: input.sizeId, active: true } }),
-    SizePack.findOne({
+    prisma.size.findFirst({ where: { id: input.sizeId, active: true } }),
+    prisma.sizePack.findFirst({
       where: { id: input.packId, sizeId: input.sizeId, active: true },
     }),
-    FlavorCategory.findOne({
+    prisma.flavorCategory.findFirst({
       where: { id: input.categoryId, active: true },
     }),
-    PackPrice.findOne({
+    prisma.packPrice.findFirst({
       where: {
         sizePackId: input.packId,
         categoryId: input.categoryId,
         active: true,
       },
     }),
-    StoreSettings.findOne(),
+    prisma.storeSettings.findFirst(),
   ]);
 
   if (!size) {
@@ -150,8 +142,8 @@ export async function calculateOrderQuote(
     }
 
     const flavorIds = Array.from(mergedMap.keys());
-    const flavors = await Flavor.findAll({
-      where: { id: { [Op.in]: flavorIds }, active: true },
+    const flavors = await prisma.flavor.findMany({
+      where: { id: { in: flavorIds }, active: true },
     });
 
     if (flavors.length !== flavorIds.length) {

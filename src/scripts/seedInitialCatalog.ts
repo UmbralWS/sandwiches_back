@@ -1,135 +1,111 @@
-import { sequelize } from '../config/database';
-import {
-  BoardConfig,
-  Cut,
-  Flavor,
-  FlavorCategory,
-  PackPrice,
-  Size,
-  SizePack,
-  StoreSettings,
-} from '../models';
+import { prisma } from '../config/prisma';
 import { ensureInitialData } from '../utils/seedAdmin';
 
+async function findOrCreateSize(data: {
+  name: string;
+  description: string;
+  unitsPerBoard: number;
+  basePricePerBoard: number;
+  sortOrder: number;
+}) {
+  const existing = await prisma.size.findFirst({ where: { name: data.name } });
+  if (existing) {
+    return prisma.size.update({
+      where: { id: existing.id },
+      data: {
+        description: data.description,
+        unitsPerBoard: data.unitsPerBoard,
+      },
+    });
+  }
+  return prisma.size.create({
+    data: {
+      ...data,
+      active: true,
+    },
+  });
+}
+
+async function findOrCreateCategory(data: {
+  name: string;
+  description: string;
+  allowsFlavorSelection: boolean;
+  sortOrder: number;
+}) {
+  const existing = await prisma.flavorCategory.findFirst({
+    where: { name: data.name },
+  });
+  if (existing) {
+    return prisma.flavorCategory.update({
+      where: { id: existing.id },
+      data: {
+        allowsFlavorSelection: data.allowsFlavorSelection,
+        sortOrder: data.sortOrder,
+      },
+    });
+  }
+  return prisma.flavorCategory.create({
+    data: {
+      ...data,
+      active: true,
+    },
+  });
+}
+
 async function seedCatalog(): Promise<void> {
-  await sequelize.authenticate();
-  await sequelize.sync({ alter: true });
+  await prisma.$connect();
   await ensureInitialData();
 
-  const settings = await StoreSettings.findOne();
+  const settings = await prisma.storeSettings.findFirst();
   if (settings) {
-    await settings.update({
-      storeName: 'Sándwiches Victoria',
-      depositPercent: 50,
-      allowDeposit: true,
-      allowFullPayment: true,
+    await prisma.storeSettings.update({
+      where: { id: settings.id },
+      data: {
+        storeName: 'Sándwiches Victoria',
+        depositPercent: 50,
+        allowDeposit: true,
+        allowFullPayment: true,
+      },
     });
   }
 
-  // Sizes (unitsPerBoard configured directly on Size)
-  const [mediano] = await Size.findOrCreate({
-    where: { name: 'Medianos' },
-    defaults: {
-      name: 'Medianos',
-      description: 'Clásicos medianos (8 sándwiches por plancha)',
-      unitsPerBoard: 8,
-      basePricePerBoard: 7333,
-      sortOrder: 1,
-      active: true,
-    },
-  });
-  await mediano.update({
-    unitsPerBoard: 8,
+  const mediano = await findOrCreateSize({
+    name: 'Medianos',
     description: 'Clásicos medianos (8 sándwiches por plancha)',
+    unitsPerBoard: 8,
+    basePricePerBoard: 7333,
+    sortOrder: 1,
   });
 
-  const [grande] = await Size.findOrCreate({
-    where: { name: 'Grandes' },
-    defaults: {
-      name: 'Grandes',
-      description: 'Clásicos grandes (6 sándwiches por plancha)',
-      unitsPerBoard: 6,
-      basePricePerBoard: 10000,
-      sortOrder: 2,
-      active: true,
-    },
-  });
-  await grande.update({ unitsPerBoard: 6 });
-
-  // Cut
-  const [corteClasico] = await Cut.findOrCreate({
-    where: { name: 'Corte clásico' },
-    defaults: {
-      name: 'Corte clásico',
-      description: 'Corte tradicional por plancha',
-      sortOrder: 1,
-      active: true,
-    },
+  const grande = await findOrCreateSize({
+    name: 'Grandes',
+    description: 'Clásicos grandes (6 sándwiches por plancha)',
+    unitsPerBoard: 6,
+    basePricePerBoard: 10000,
+    sortOrder: 2,
   });
 
-  await BoardConfig.findOrCreate({
-    where: { sizeId: mediano.id, cutId: corteClasico.id },
-    defaults: {
-      sizeId: mediano.id,
-      cutId: corteClasico.id,
-      unitsPerBoard: 8,
-      pricePerBoardOverride: null,
-      active: true,
-    },
+  const catJyQ = await findOrCreateCategory({
+    name: 'Jamón y queso',
+    description: 'Clásico de jamón y queso',
+    allowsFlavorSelection: false,
+    sortOrder: 1,
   });
 
-  await BoardConfig.findOrCreate({
-    where: { sizeId: grande.id, cutId: corteClasico.id },
-    defaults: {
-      sizeId: grande.id,
-      cutId: corteClasico.id,
-      unitsPerBoard: 6,
-      pricePerBoardOverride: null,
-      active: true,
-    },
+  const catSurtidos = await findOrCreateCategory({
+    name: 'Gustos Surtidos',
+    description: 'Surtido clásico armado por el local',
+    allowsFlavorSelection: false,
+    sortOrder: 2,
   });
 
-  // 3 Varieties (Categories) matching the menu:
-  // 1. Jamón y queso (no flavor selection)
-  // 2. Surtidos (no flavor selection)
-  // 3. Elegidos (allowsFlavorSelection = true)
-  const [catJyQ] = await FlavorCategory.findOrCreate({
-    where: { name: 'Jamón y queso' },
-    defaults: {
-      name: 'Jamón y queso',
-      description: 'Clásico de jamón y queso',
-      allowsFlavorSelection: false,
-      sortOrder: 1,
-      active: true,
-    },
+  const catElegidos = await findOrCreateCategory({
+    name: 'Gustos Elegidos',
+    description: 'Elegís tus sabores por plancha (base de jamón o queso)',
+    allowsFlavorSelection: true,
+    sortOrder: 3,
   });
-  await catJyQ.update({ allowsFlavorSelection: false, sortOrder: 1 });
 
-  const [catSurtidos] = await FlavorCategory.findOrCreate({
-    where: { name: 'Gustos Surtidos' },
-    defaults: {
-      name: 'Gustos Surtidos',
-      description: 'Surtido clásico armado por el local',
-      allowsFlavorSelection: false,
-      sortOrder: 2,
-      active: true,
-    },
-  });
-  await catSurtidos.update({ allowsFlavorSelection: false, sortOrder: 2 });
-
-  const [catElegidos] = await FlavorCategory.findOrCreate({
-    where: { name: 'Gustos Elegidos' },
-    defaults: {
-      name: 'Gustos Elegidos',
-      description: 'Elegís tus sabores por plancha (base de jamón o queso)',
-      allowsFlavorSelection: true,
-      sortOrder: 3,
-      active: true,
-    },
-  });
-  await catElegidos.update({ allowsFlavorSelection: true, sortOrder: 3 });
-
-  // Flavors
   const surtidos = [
     'Jamón y Queso',
     'Jamón y Huevo',
@@ -137,17 +113,21 @@ async function seedCatalog(): Promise<void> {
     'Jamón y Lechuga',
   ];
   for (let i = 0; i < surtidos.length; i++) {
-    await Flavor.findOrCreate({
+    const existing = await prisma.flavor.findFirst({
       where: { name: surtidos[i] },
-      defaults: {
-        name: surtidos[i],
-        description: 'Incluido en surtido clásico',
-        categoryId: catSurtidos.id,
-        extraPricePerBoard: 0,
-        sortOrder: i + 1,
-        active: true,
-      },
     });
+    if (!existing) {
+      await prisma.flavor.create({
+        data: {
+          name: surtidos[i],
+          description: 'Incluido en surtido clásico',
+          categoryId: catSurtidos.id,
+          extraPricePerBoard: 0,
+          sortOrder: i + 1,
+          active: true,
+        },
+      });
+    }
   }
 
   const elegidos = [
@@ -161,22 +141,24 @@ async function seedCatalog(): Promise<void> {
     'Salame y Queso',
   ];
   for (let i = 0; i < elegidos.length; i++) {
-    await Flavor.findOrCreate({
+    const existing = await prisma.flavor.findFirst({
       where: { name: elegidos[i] },
-      defaults: {
-        name: elegidos[i],
-        description: 'Base de jamón o queso',
-        categoryId: catElegidos.id,
-        extraPricePerBoard: 0,
-        sortOrder: i + 1,
-        active: true,
-      },
     });
+    if (!existing) {
+      await prisma.flavor.create({
+        data: {
+          name: elegidos[i],
+          description: 'Base de jamón o queso',
+          categoryId: catElegidos.id,
+          extraPricePerBoard: 0,
+          sortOrder: i + 1,
+          active: true,
+        },
+      });
+    }
   }
 
-  // Exact Menu Packs & Prices (Sándwiches Victoria)
   const menuRows = [
-    // MEDIANOS
     {
       sizeId: mediano.id,
       unitsCount: 24,
@@ -207,7 +189,6 @@ async function seedCatalog(): Promise<void> {
         { categoryId: catElegidos.id, price: 112000 },
       ],
     },
-    // GRANDES
     {
       sizeId: grande.id,
       unitsCount: 12,
@@ -251,38 +232,49 @@ async function seedCatalog(): Promise<void> {
   ];
 
   for (const row of menuRows) {
-    const [pack] = await SizePack.findOrCreate({
+    let pack = await prisma.sizePack.findFirst({
       where: { sizeId: row.sizeId, unitsCount: row.unitsCount },
-      defaults: {
-        sizeId: row.sizeId,
-        label: row.label,
-        unitsCount: row.unitsCount,
-        discountPercent: 0,
-        active: true,
-      },
     });
+    if (!pack) {
+      pack = await prisma.sizePack.create({
+        data: {
+          sizeId: row.sizeId,
+          label: row.label,
+          unitsCount: row.unitsCount,
+          discountPercent: 0,
+          active: true,
+        },
+      });
+    }
 
     for (const p of row.prices) {
-      const [pp, created] = await PackPrice.findOrCreate({
-        where: { sizePackId: pack.id, categoryId: p.categoryId },
-        defaults: {
+      await prisma.packPrice.upsert({
+        where: {
+          sizePackId_categoryId: {
+            sizePackId: pack.id,
+            categoryId: p.categoryId,
+          },
+        },
+        create: {
           sizePackId: pack.id,
           categoryId: p.categoryId,
           price: p.price,
           active: true,
         },
+        update: {
+          price: p.price,
+          active: true,
+        },
       });
-      if (!created) {
-        await pp.update({ price: p.price, active: true });
-      }
     }
   }
 
-  console.log('Carta completa de Sándwiches Victoria cargada en PostgreSQL.');
-  await sequelize.close();
+  console.log('Carta completa de Sándwiches Victoria cargada en PostgreSQL con Prisma.');
+  await prisma.$disconnect();
 }
 
-seedCatalog().catch((err) => {
+seedCatalog().catch(async (err) => {
   console.error('Error en la carga inicial:', err);
+  await prisma.$disconnect();
   process.exit(1);
 });

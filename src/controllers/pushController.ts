@@ -1,8 +1,8 @@
 import { NextFunction, Response } from 'express';
 import { z } from 'zod';
+import { prisma } from '../config/prisma';
 import { AuthenticatedRequest } from '../middlewares/authAdmin';
 import { AppError } from '../middlewares/errorHandler';
-import { PushSubscription } from '../models';
 import {
   getPublicVapidKey,
   sendTestNotificationToAdmin,
@@ -38,23 +38,20 @@ export async function subscribePush(
     if (!req.admin) throw new AppError('Sesión no iniciada.', 401);
     const data = subscriptionSchema.parse(req.body);
 
-    const [sub, created] = await PushSubscription.findOrCreate({
+    await prisma.pushSubscription.upsert({
       where: { endpoint: data.endpoint },
-      defaults: {
+      create: {
         adminUserId: req.admin.sub,
         endpoint: data.endpoint,
         p256dh: data.keys.p256dh,
         auth: data.keys.auth,
       },
-    });
-
-    if (!created) {
-      await sub.update({
+      update: {
         adminUserId: req.admin.sub,
         p256dh: data.keys.p256dh,
         auth: data.keys.auth,
-      });
-    }
+      },
+    });
 
     res.status(201).json({ subscribed: true });
   } catch (err) {
@@ -70,7 +67,7 @@ export async function unsubscribePush(
   try {
     const endpoint = req.body?.endpoint;
     if (typeof endpoint === 'string' && endpoint) {
-      await PushSubscription.destroy({ where: { endpoint } });
+      await prisma.pushSubscription.deleteMany({ where: { endpoint } });
     }
     res.json({ subscribed: false });
   } catch (err) {

@@ -1,28 +1,34 @@
+import type { Order, PushSubscription } from '@prisma/client';
 import webpush from 'web-push';
-import { Order, PushSubscription, StoreSettings } from '../models';
+import { prisma } from '../config/prisma';
 
 async function getOrCreateVapidKeys(): Promise<{
   publicKey: string;
   privateKey: string;
 }> {
-  let settings = await StoreSettings.findOne();
+  let settings = await prisma.storeSettings.findFirst();
   if (!settings) {
-    settings = await StoreSettings.create({
-      storeName: 'Sándwiches Victoria',
-      whatsappNumber: '',
-      depositPercent: 50,
-      allowDeposit: true,
-      allowFullPayment: true,
-      pickupAddress: '',
-      openingHours: '',
+    settings = await prisma.storeSettings.create({
+      data: {
+        storeName: 'Sándwiches Victoria',
+        whatsappNumber: '',
+        depositPercent: 50,
+        allowDeposit: true,
+        allowFullPayment: true,
+        pickupAddress: '',
+        openingHours: '',
+      },
     });
   }
 
   if (!settings.vapidPublicKey || !settings.vapidPrivateKey) {
     const keys = webpush.generateVAPIDKeys();
-    await settings.update({
-      vapidPublicKey: keys.publicKey,
-      vapidPrivateKey: keys.privateKey,
+    await prisma.storeSettings.update({
+      where: { id: settings.id },
+      data: {
+        vapidPublicKey: keys.publicKey,
+        vapidPrivateKey: keys.privateKey,
+      },
     });
     return { publicKey: keys.publicKey, privateKey: keys.privateKey };
   }
@@ -65,7 +71,7 @@ async function sendToSubscriptions(
       } catch (err: unknown) {
         const statusCode = (err as { statusCode?: number })?.statusCode;
         if (statusCode === 404 || statusCode === 410) {
-          await sub.destroy();
+          await prisma.pushSubscription.delete({ where: { id: sub.id } }).catch(() => {});
         } else {
           console.error('Error enviando notificación push:', err);
         }
@@ -75,7 +81,7 @@ async function sendToSubscriptions(
 }
 
 export async function notifyAdminsNewOrder(order: Order): Promise<void> {
-  const subscriptions = await PushSubscription.findAll();
+  const subscriptions = await prisma.pushSubscription.findMany();
   const formattedTotal = new Intl.NumberFormat('es-AR', {
     style: 'currency',
     currency: 'ARS',
@@ -92,7 +98,7 @@ export async function notifyAdminsNewOrder(order: Order): Promise<void> {
 export async function sendTestNotificationToAdmin(
   adminUserId: number
 ): Promise<number> {
-  const subscriptions = await PushSubscription.findAll({
+  const subscriptions = await prisma.pushSubscription.findMany({
     where: { adminUserId },
   });
   await sendToSubscriptions(subscriptions, {

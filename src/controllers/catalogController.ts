@@ -1,16 +1,6 @@
 import { NextFunction, Request, Response } from 'express';
 import { z } from 'zod';
-import {
-  BoardConfig,
-  Cut,
-  Flavor,
-  FlavorCategory,
-  PackPrice,
-  QuantityTier,
-  Size,
-  SizePack,
-  StoreSettings,
-} from '../models';
+import { prisma } from '../config/prisma';
 import { AppError } from '../middlewares/errorHandler';
 import { calculateOrderQuote } from '../services/pricingService';
 import { uploadImageBuffer } from '../services/cloudinaryService';
@@ -63,51 +53,39 @@ export async function getPublicCatalog(
       quantityTiers,
       settings,
     ] = await Promise.all([
-      Size.findAll({
+      prisma.size.findMany({
         where: { active: true },
-        order: [
-          ['sortOrder', 'ASC'],
-          ['id', 'ASC'],
-        ],
+        orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
       }),
-      Cut.findAll({
+      prisma.cut.findMany({
         where: { active: true },
-        order: [
-          ['sortOrder', 'ASC'],
-          ['id', 'ASC'],
-        ],
+        orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
       }),
-      BoardConfig.findAll({
+      prisma.boardConfig.findMany({
         where: { active: true },
-        order: [['id', 'ASC']],
+        orderBy: { id: 'asc' },
       }),
-      SizePack.findAll({
+      prisma.sizePack.findMany({
         where: { active: true },
-        order: [['unitsCount', 'ASC']],
+        orderBy: { unitsCount: 'asc' },
       }),
-      PackPrice.findAll({
+      prisma.packPrice.findMany({
         where: { active: true },
-        order: [['price', 'ASC']],
+        orderBy: { price: 'asc' },
       }),
-      FlavorCategory.findAll({
+      prisma.flavorCategory.findMany({
         where: { active: true },
-        order: [
-          ['sortOrder', 'ASC'],
-          ['id', 'ASC'],
-        ],
+        orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
       }),
-      Flavor.findAll({
+      prisma.flavor.findMany({
         where: { active: true },
-        order: [
-          ['sortOrder', 'ASC'],
-          ['id', 'ASC'],
-        ],
+        orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
       }),
-      QuantityTier.findAll({
+      prisma.quantityTier.findMany({
         where: { active: true },
-        order: [['minUnits', 'ASC']],
+        orderBy: { minUnits: 'asc' },
       }),
-      StoreSettings.findOne(),
+      prisma.storeSettings.findFirst(),
     ]);
 
     res.json({
@@ -167,58 +145,39 @@ export async function getAdminCatalog(
       quantityTiers,
       settings,
     ] = await Promise.all([
-      Size.findAll({
-        order: [
-          ['sortOrder', 'ASC'],
-          ['id', 'ASC'],
-        ],
+      prisma.size.findMany({
+        orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
       }),
-      Cut.findAll({
-        order: [
-          ['sortOrder', 'ASC'],
-          ['id', 'ASC'],
-        ],
+      prisma.cut.findMany({
+        orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
       }),
-      BoardConfig.findAll({
-        include: [
-          { model: Size, as: 'size', attributes: ['id', 'name'] },
-          { model: Cut, as: 'cut', attributes: ['id', 'name'] },
-        ],
-        order: [['id', 'ASC']],
+      prisma.boardConfig.findMany({
+        include: {
+          size: { select: { id: true, name: true } },
+          cut: { select: { id: true, name: true } },
+        },
+        orderBy: { id: 'asc' },
       }),
-      SizePack.findAll({
-        include: [{ model: Size, as: 'size', attributes: ['id', 'name'] }],
-        order: [
-          ['sizeId', 'ASC'],
-          ['unitsCount', 'ASC'],
-        ],
+      prisma.sizePack.findMany({
+        include: { size: { select: { id: true, name: true } } },
+        orderBy: [{ sizeId: 'asc' }, { unitsCount: 'asc' }],
       }),
-      PackPrice.findAll({
-        include: [
-          { model: FlavorCategory, as: 'category', attributes: ['id', 'name'] },
-        ],
-        order: [['price', 'ASC']],
+      prisma.packPrice.findMany({
+        include: { category: { select: { id: true, name: true } } },
+        orderBy: { price: 'asc' },
       }),
-      FlavorCategory.findAll({
-        order: [
-          ['sortOrder', 'ASC'],
-          ['id', 'ASC'],
-        ],
+      prisma.flavorCategory.findMany({
+        orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
       }),
-      Flavor.findAll({
-        include: [
-          { model: FlavorCategory, as: 'category', attributes: ['id', 'name'] },
-        ],
-        order: [
-          ['sortOrder', 'ASC'],
-          ['id', 'ASC'],
-        ],
+      prisma.flavor.findMany({
+        include: { category: { select: { id: true, name: true } } },
+        orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
       }),
-      QuantityTier.findAll({
-        include: [{ model: Size, as: 'size', attributes: ['id', 'name'] }],
-        order: [['minUnits', 'ASC']],
+      prisma.quantityTier.findMany({
+        include: { size: { select: { id: true, name: true } } },
+        orderBy: { minUnits: 'asc' },
       }),
-      StoreSettings.findOne(),
+      prisma.storeSettings.findFirst(),
     ]);
 
     res.json({
@@ -321,7 +280,7 @@ export const adminCatalogHandlers = {
   createSize: async (req: Request, res: Response, next: NextFunction) => {
     try {
       const data = sizeSchema.parse(req.body);
-      const created = await Size.create(data);
+      const created = await prisma.size.create({ data });
       res.status(201).json(created);
     } catch (err) {
       next(err);
@@ -329,20 +288,22 @@ export const adminCatalogHandlers = {
   },
   updateSize: async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const item = await Size.findByPk(Number(req.params.id));
-      if (!item) throw new AppError('Tamaño no encontrado.', 404);
+      const id = Number(req.params.id);
+      const existing = await prisma.size.findUnique({ where: { id } });
+      if (!existing) throw new AppError('Tamaño no encontrado.', 404);
       const data = sizeSchema.partial().parse(req.body);
-      await item.update(data);
-      res.json(item);
+      const updated = await prisma.size.update({ where: { id }, data });
+      res.json(updated);
     } catch (err) {
       next(err);
     }
   },
   deleteSize: async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const item = await Size.findByPk(Number(req.params.id));
-      if (!item) throw new AppError('Tamaño no encontrado.', 404);
-      await item.destroy();
+      const id = Number(req.params.id);
+      const existing = await prisma.size.findUnique({ where: { id } });
+      if (!existing) throw new AppError('Tamaño no encontrado.', 404);
+      await prisma.size.delete({ where: { id } });
       res.status(204).send();
     } catch (err) {
       next(err);
@@ -353,7 +314,7 @@ export const adminCatalogHandlers = {
   createCut: async (req: Request, res: Response, next: NextFunction) => {
     try {
       const data = cutSchema.parse(req.body);
-      const created = await Cut.create(data);
+      const created = await prisma.cut.create({ data });
       res.status(201).json(created);
     } catch (err) {
       next(err);
@@ -361,20 +322,22 @@ export const adminCatalogHandlers = {
   },
   updateCut: async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const item = await Cut.findByPk(Number(req.params.id));
-      if (!item) throw new AppError('Corte no encontrado.', 404);
+      const id = Number(req.params.id);
+      const existing = await prisma.cut.findUnique({ where: { id } });
+      if (!existing) throw new AppError('Corte no encontrado.', 404);
       const data = cutSchema.partial().parse(req.body);
-      await item.update(data);
-      res.json(item);
+      const updated = await prisma.cut.update({ where: { id }, data });
+      res.json(updated);
     } catch (err) {
       next(err);
     }
   },
   deleteCut: async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const item = await Cut.findByPk(Number(req.params.id));
-      if (!item) throw new AppError('Corte no encontrado.', 404);
-      await item.destroy();
+      const id = Number(req.params.id);
+      const existing = await prisma.cut.findUnique({ where: { id } });
+      if (!existing) throw new AppError('Corte no encontrado.', 404);
+      await prisma.cut.delete({ where: { id } });
       res.status(204).send();
     } catch (err) {
       next(err);
@@ -382,11 +345,15 @@ export const adminCatalogHandlers = {
   },
 
   // Board Configs
-  createBoardConfig: async (req: Request, res: Response, next: NextFunction) => {
+  createBoardConfig: async (
+    req: Request,
+    res: Response,
+    next: NextFunction
+  ) => {
     try {
       const data = boardConfigSchema.parse(req.body);
-      const existing = await BoardConfig.findOne({
-        where: { sizeId: data.sizeId, cutId: data.cutId },
+      const existing = await prisma.boardConfig.findUnique({
+        where: { sizeId_cutId: { sizeId: data.sizeId, cutId: data.cutId } },
       });
       if (existing) {
         throw new AppError(
@@ -394,32 +361,42 @@ export const adminCatalogHandlers = {
           409
         );
       }
-      const created = await BoardConfig.create(data);
+      const created = await prisma.boardConfig.create({ data });
       res.status(201).json(created);
     } catch (err) {
       next(err);
     }
   },
-  updateBoardConfig: async (req: Request, res: Response, next: NextFunction) => {
+  updateBoardConfig: async (
+    req: Request,
+    res: Response,
+    next: NextFunction
+  ) => {
     try {
-      const item = await BoardConfig.findByPk(Number(req.params.id));
-      if (!item) {
+      const id = Number(req.params.id);
+      const existing = await prisma.boardConfig.findUnique({ where: { id } });
+      if (!existing) {
         throw new AppError('Configuración de plancha no encontrada.', 404);
       }
       const data = boardConfigSchema.partial().parse(req.body);
-      await item.update(data);
-      res.json(item);
+      const updated = await prisma.boardConfig.update({ where: { id }, data });
+      res.json(updated);
     } catch (err) {
       next(err);
     }
   },
-  deleteBoardConfig: async (req: Request, res: Response, next: NextFunction) => {
+  deleteBoardConfig: async (
+    req: Request,
+    res: Response,
+    next: NextFunction
+  ) => {
     try {
-      const item = await BoardConfig.findByPk(Number(req.params.id));
-      if (!item) {
+      const id = Number(req.params.id);
+      const existing = await prisma.boardConfig.findUnique({ where: { id } });
+      if (!existing) {
         throw new AppError('Configuración de plancha no encontrada.', 404);
       }
-      await item.destroy();
+      await prisma.boardConfig.delete({ where: { id } });
       res.status(204).send();
     } catch (err) {
       next(err);
@@ -430,7 +407,7 @@ export const adminCatalogHandlers = {
   createSizePack: async (req: Request, res: Response, next: NextFunction) => {
     try {
       const data = sizePackSchema.parse(req.body);
-      const created = await SizePack.create(data);
+      const created = await prisma.sizePack.create({ data });
       res.status(201).json(created);
     } catch (err) {
       next(err);
@@ -438,55 +415,69 @@ export const adminCatalogHandlers = {
   },
   updateSizePack: async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const item = await SizePack.findByPk(Number(req.params.id));
-      if (!item) throw new AppError('Cantidad de venta no encontrada.', 404);
+      const id = Number(req.params.id);
+      const existing = await prisma.sizePack.findUnique({ where: { id } });
+      if (!existing) throw new AppError('Cantidad de venta no encontrada.', 404);
       const data = sizePackSchema.partial().parse(req.body);
-      await item.update(data);
-      res.json(item);
+      const updated = await prisma.sizePack.update({ where: { id }, data });
+      res.json(updated);
     } catch (err) {
       next(err);
     }
   },
   deleteSizePack: async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const item = await SizePack.findByPk(Number(req.params.id));
-      if (!item) throw new AppError('Cantidad de venta no encontrada.', 404);
-      await item.destroy();
+      const id = Number(req.params.id);
+      const existing = await prisma.sizePack.findUnique({ where: { id } });
+      if (!existing) throw new AppError('Cantidad de venta no encontrada.', 404);
+      await prisma.sizePack.delete({ where: { id } });
       res.status(204).send();
     } catch (err) {
       next(err);
     }
   },
 
-  // Pack Prices (exact menu price per pack + category)
-  upsertPackPrice: async (req: Request, res: Response, next: NextFunction) => {
+  // Pack Prices
+  upsertPackPrice: async (
+    req: Request,
+    res: Response,
+    next: NextFunction
+  ) => {
     try {
       const data = packPriceSchema.parse(req.body);
-      const [item, created] = await PackPrice.findOrCreate({
-        where: { sizePackId: data.sizePackId, categoryId: data.categoryId },
-        defaults: {
+      const item = await prisma.packPrice.upsert({
+        where: {
+          sizePackId_categoryId: {
+            sizePackId: data.sizePackId,
+            categoryId: data.categoryId,
+          },
+        },
+        create: {
           sizePackId: data.sizePackId,
           categoryId: data.categoryId,
           price: data.price,
           active: data.active ?? true,
         },
-      });
-      if (!created) {
-        await item.update({
+        update: {
           price: data.price,
-          active: data.active ?? item.active,
-        });
-      }
-      res.status(created ? 201 : 200).json(item);
+          active: data.active ?? true,
+        },
+      });
+      res.status(200).json(item);
     } catch (err) {
       next(err);
     }
   },
-  deletePackPrice: async (req: Request, res: Response, next: NextFunction) => {
+  deletePackPrice: async (
+    req: Request,
+    res: Response,
+    next: NextFunction
+  ) => {
     try {
-      const item = await PackPrice.findByPk(Number(req.params.id));
-      if (!item) throw new AppError('Precio no encontrado.', 404);
-      await item.destroy();
+      const id = Number(req.params.id);
+      const existing = await prisma.packPrice.findUnique({ where: { id } });
+      if (!existing) throw new AppError('Precio no encontrado.', 404);
+      await prisma.packPrice.delete({ where: { id } });
       res.status(204).send();
     } catch (err) {
       next(err);
@@ -501,7 +492,7 @@ export const adminCatalogHandlers = {
   ) => {
     try {
       const data = flavorCategorySchema.parse(req.body);
-      const created = await FlavorCategory.create(data);
+      const created = await prisma.flavorCategory.create({ data });
       res.status(201).json(created);
     } catch (err) {
       next(err);
@@ -513,11 +504,17 @@ export const adminCatalogHandlers = {
     next: NextFunction
   ) => {
     try {
-      const item = await FlavorCategory.findByPk(Number(req.params.id));
-      if (!item) throw new AppError('Categoría no encontrada.', 404);
+      const id = Number(req.params.id);
+      const existing = await prisma.flavorCategory.findUnique({
+        where: { id },
+      });
+      if (!existing) throw new AppError('Categoría no encontrada.', 404);
       const data = flavorCategorySchema.partial().parse(req.body);
-      await item.update(data);
-      res.json(item);
+      const updated = await prisma.flavorCategory.update({
+        where: { id },
+        data,
+      });
+      res.json(updated);
     } catch (err) {
       next(err);
     }
@@ -528,9 +525,12 @@ export const adminCatalogHandlers = {
     next: NextFunction
   ) => {
     try {
-      const item = await FlavorCategory.findByPk(Number(req.params.id));
-      if (!item) throw new AppError('Categoría no encontrada.', 404);
-      await item.destroy();
+      const id = Number(req.params.id);
+      const existing = await prisma.flavorCategory.findUnique({
+        where: { id },
+      });
+      if (!existing) throw new AppError('Categoría no encontrada.', 404);
+      await prisma.flavorCategory.delete({ where: { id } });
       res.status(204).send();
     } catch (err) {
       next(err);
@@ -541,7 +541,7 @@ export const adminCatalogHandlers = {
   createFlavor: async (req: Request, res: Response, next: NextFunction) => {
     try {
       const data = flavorSchema.parse(req.body);
-      const created = await Flavor.create(data);
+      const created = await prisma.flavor.create({ data });
       res.status(201).json(created);
     } catch (err) {
       next(err);
@@ -549,20 +549,22 @@ export const adminCatalogHandlers = {
   },
   updateFlavor: async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const item = await Flavor.findByPk(Number(req.params.id));
-      if (!item) throw new AppError('Sabor no encontrado.', 404);
+      const id = Number(req.params.id);
+      const existing = await prisma.flavor.findUnique({ where: { id } });
+      if (!existing) throw new AppError('Sabor no encontrado.', 404);
       const data = flavorSchema.partial().parse(req.body);
-      await item.update(data);
-      res.json(item);
+      const updated = await prisma.flavor.update({ where: { id }, data });
+      res.json(updated);
     } catch (err) {
       next(err);
     }
   },
   deleteFlavor: async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const item = await Flavor.findByPk(Number(req.params.id));
-      if (!item) throw new AppError('Sabor no encontrado.', 404);
-      await item.destroy();
+      const id = Number(req.params.id);
+      const existing = await prisma.flavor.findUnique({ where: { id } });
+      if (!existing) throw new AppError('Sabor no encontrado.', 404);
+      await prisma.flavor.delete({ where: { id } });
       res.status(204).send();
     } catch (err) {
       next(err);
@@ -577,7 +579,7 @@ export const adminCatalogHandlers = {
   ) => {
     try {
       const data = quantityTierSchema.parse(req.body);
-      const created = await QuantityTier.create(data);
+      const created = await prisma.quantityTier.create({ data });
       res.status(201).json(created);
     } catch (err) {
       next(err);
@@ -589,11 +591,14 @@ export const adminCatalogHandlers = {
     next: NextFunction
   ) => {
     try {
-      const item = await QuantityTier.findByPk(Number(req.params.id));
-      if (!item) throw new AppError('Escala de cantidad no encontrada.', 404);
+      const id = Number(req.params.id);
+      const existing = await prisma.quantityTier.findUnique({ where: { id } });
+      if (!existing) {
+        throw new AppError('Escala de cantidad no encontrada.', 404);
+      }
       const data = quantityTierSchema.partial().parse(req.body);
-      await item.update(data);
-      res.json(item);
+      const updated = await prisma.quantityTier.update({ where: { id }, data });
+      res.json(updated);
     } catch (err) {
       next(err);
     }
@@ -604,9 +609,12 @@ export const adminCatalogHandlers = {
     next: NextFunction
   ) => {
     try {
-      const item = await QuantityTier.findByPk(Number(req.params.id));
-      if (!item) throw new AppError('Escala de cantidad no encontrada.', 404);
-      await item.destroy();
+      const id = Number(req.params.id);
+      const existing = await prisma.quantityTier.findUnique({ where: { id } });
+      if (!existing) {
+        throw new AppError('Escala de cantidad no encontrada.', 404);
+      }
+      await prisma.quantityTier.delete({ where: { id } });
       res.status(204).send();
     } catch (err) {
       next(err);
@@ -617,21 +625,28 @@ export const adminCatalogHandlers = {
   updateSettings: async (req: Request, res: Response, next: NextFunction) => {
     try {
       const data = settingsSchema.partial().parse(req.body);
-      let settings = await StoreSettings.findOne();
-      if (!settings) {
-        settings = await StoreSettings.create({
-          storeName: data.storeName ?? 'Sándwiches de Miga',
-          whatsappNumber: data.whatsappNumber ?? '',
-          depositPercent: data.depositPercent ?? 50,
-          allowDeposit: data.allowDeposit ?? true,
-          allowFullPayment: data.allowFullPayment ?? true,
-          pickupAddress: data.pickupAddress ?? '',
-          openingHours: data.openingHours ?? '',
+      const existing = await prisma.storeSettings.findFirst();
+      if (!existing) {
+        const created = await prisma.storeSettings.create({
+          data: {
+            storeName: data.storeName ?? 'Sándwiches de Miga',
+            whatsappNumber: data.whatsappNumber ?? '',
+            depositPercent: data.depositPercent ?? 50,
+            allowDeposit: data.allowDeposit ?? true,
+            allowFullPayment: data.allowFullPayment ?? true,
+            pickupAddress: data.pickupAddress ?? '',
+            openingHours: data.openingHours ?? '',
+          },
         });
-      } else {
-        await settings.update(data);
+        res.json(created);
+        return;
       }
-      res.json(settings);
+
+      const updated = await prisma.storeSettings.update({
+        where: { id: existing.id },
+        data,
+      });
+      res.json(updated);
     } catch (err) {
       next(err);
     }

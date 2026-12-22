@@ -2,7 +2,7 @@ import { NextFunction, Request, Response } from 'express';
 import bcrypt from 'bcryptjs';
 import jwt, { SignOptions } from 'jsonwebtoken';
 import { z } from 'zod';
-import { AdminUser } from '../models';
+import { prisma } from '../config/prisma';
 import { env } from '../config/env';
 import {
   AuthenticatedRequest,
@@ -23,7 +23,7 @@ export async function loginAdmin(
   try {
     const { email, password } = loginSchema.parse(req.body);
 
-    const admin = await AdminUser.findOne({ where: { email } });
+    const admin = await prisma.adminUser.findUnique({ where: { email } });
     if (!admin) {
       throw new AppError('Correo o contraseña incorrectos.', 401);
     }

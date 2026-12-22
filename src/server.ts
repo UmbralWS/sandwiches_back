@@ -1,13 +1,11 @@
 import app from './app';
 import { env } from './config/env';
-import { sequelize } from './config/database';
-import './models';
+import { prisma } from './config/prisma';
 import { ensureInitialData } from './utils/seedAdmin';
 
 async function start(): Promise<void> {
   try {
-    await sequelize.authenticate();
-    await sequelize.sync({ alter: true });
+    await prisma.$connect();
     await ensureInitialData();
 
     app.listen(env.port, () => {

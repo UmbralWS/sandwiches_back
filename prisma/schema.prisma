@@ -1,0 +1,264 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DB_URL")
+}
+
+enum DeliveryType {
+  pickup
+  delivery
+}
+
+enum PaymentMode {
+  deposit
+  full
+}
+
+enum PaymentStatus {
+  pending
+  deposit_paid
+  paid
+  rejected
+}
+
+enum OrderStatus {
+  pending
+  preparing
+  ready
+  delivered
+  cancelled
+}
+
+enum BasePreference {
+  jamon
+  queso
+}
+
+model AdminUser {
+  id           Int      @id @default(autoincrement())
+  name         String   @db.VarChar(120)
+  email        String   @unique @db.VarChar(180)
+  passwordHash String   @db.VarChar(255)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@map("admin_users")
+}
+
+model Size {
+  id                Int            @id @default(autoincrement())
+  name              String         @db.VarChar(100)
+  description       String?        @db.VarChar(255)
+  unitsPerBoard     Int            @default(1)
+  basePricePerBoard Decimal        @default(0) @db.Decimal(10, 2)
+  imageUrl          String?        @db.VarChar(500)
+  sortOrder         Int            @default(0)
+  active            Boolean        @default(true)
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+
+  boardConfigs      BoardConfig[]
+  packs             SizePack[]
+  quantityTiers     QuantityTier[]
+
+  @@map("sizes")
+}
+
+model Cut {
+  id           Int           @id @default(autoincrement())
+  name         String        @db.VarChar(100)
+  description  String?       @db.VarChar(255)
+  sortOrder    Int           @default(0)
+  active       Boolean       @default(true)
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  boardConfigs BoardConfig[]
+
+  @@map("cuts")
+}
+
+model BoardConfig {
+  id                    Int      @id @default(autoincrement())
+  sizeId                Int
+  cutId                 Int
+  unitsPerBoard         Int
+  pricePerBoardOverride Decimal? @db.Decimal(10, 2)
+  active                Boolean  @default(true)
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  size Size @relation(fields: [sizeId], references: [id], onDelete: Cascade)
+  cut  Cut  @relation(fields: [cutId], references: [id], onDelete: Cascade)
+
+  @@unique([sizeId, cutId])
+  @@map("board_configs")
+}
+
+model SizePack {
+  id              Int         @id @default(autoincrement())
+  sizeId          Int
+  label           String      @db.VarChar(120)
+  unitsCount      Int
+  discountPercent Decimal     @default(0) @db.Decimal(5, 2)
+  active          Boolean     @default(true)
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+
+  size       Size        @relation(fields: [sizeId], references: [id], onDelete: Cascade)
+  packPrices PackPrice[]
+
+  @@map("size_packs")
+}
+
+model FlavorCategory {
+  id                    Int         @id @default(autoincrement())
+  name                  String      @db.VarChar(100)
+  description           String?     @db.VarChar(255)
+  allowsFlavorSelection Boolean     @default(false)
+  sortOrder             Int         @default(0)
+  active                Boolean     @default(true)
+  createdAt             DateTime    @default(now())
+  updatedAt             DateTime    @updatedAt
+
+  flavors    Flavor[]
+  packPrices PackPrice[]
+
+  @@map("flavor_categories")
+}
+
+model Flavor {
+  id                 Int             @id @default(autoincrement())
+  name               String          @db.VarChar(120)
+  description        String?         @db.VarChar(255)
+  categoryId         Int?
+  extraPricePerBoard Decimal         @default(0) @db.Decimal(10, 2)
+  imageUrl           String?         @db.VarChar(500)
+  sortOrder          Int             @default(0)
+  active             Boolean         @default(true)
+  createdAt          DateTime        @default(now())
+  updatedAt          DateTime        @updatedAt
+
+  category   FlavorCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  orderItems OrderItem[]
+
+  @@map("flavors")
+}
+
+model PackPrice {
+  id         Int      @id @default(autoincrement())
+  sizePackId Int
+  categoryId Int
+  price      Decimal  @db.Decimal(10, 2)
+  active     Boolean  @default(true)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  sizePack SizePack       @relation(fields: [sizePackId], references: [id], onDelete: Cascade)
+  category FlavorCategory @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+
+  @@unique([sizePackId, categoryId])
+  @@map("pack_prices")
+}
+
+model QuantityTier {
+  id              Int      @id @default(autoincrement())
+  name            String   @db.VarChar(120)
+  sizeId          Int?
+  minUnits        Int
+  discountPercent Decimal  @default(0) @db.Decimal(5, 2)
+  active          Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  size Size? @relation(fields: [sizeId], references: [id], onDelete: SetNull)
+
+  @@map("quantity_tiers")
+}
+
+model StoreSettings {
+  id               Int      @id @default(autoincrement())
+  storeName        String   @default("Sándwiches de Miga") @db.VarChar(150)
+  whatsappNumber   String   @default("") @db.VarChar(40)
+  depositPercent   Decimal  @default(50) @db.Decimal(5, 2)
+  allowDeposit     Boolean  @default(true)
+  allowFullPayment Boolean  @default(true)
+  pickupAddress    String   @default("") @db.VarChar(255)
+  openingHours     String   @default("") @db.VarChar(255)
+  vapidPublicKey   String?
+  vapidPrivateKey  String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@map("store_settings")
+}
+
+model Order {
+  id                    Int             @id @default(autoincrement())
+  orderCode             String          @unique @db.VarChar(30)
+  customerName          String          @db.VarChar(150)
+  customerPhone         String          @db.VarChar(50)
+  customerEmail         String?         @db.VarChar(180)
+  deliveryType          DeliveryType
+  deliveryAddress       String?         @db.VarChar(255)
+  scheduledFor          String          @db.VarChar(100)
+  basePreference        BasePreference?
+  notes                 String?
+  sizeId                Int
+  sizeNameSnapshot      String          @db.VarChar(100)
+  cutId                 Int?
+  cutNameSnapshot       String?         @db.VarChar(100)
+  unitsPerBoardSnapshot Int
+  totalBoards           Int
+  totalUnits            Int
+  subtotal              Decimal         @db.Decimal(10, 2)
+  discountAmount        Decimal         @default(0) @db.Decimal(10, 2)
+  totalAmount           Decimal         @db.Decimal(10, 2)
+  paymentMode           PaymentMode
+  amountToPay           Decimal         @db.Decimal(10, 2)
+  paidAmount            Decimal         @default(0) @db.Decimal(10, 2)
+  paymentStatus         PaymentStatus   @default(pending)
+  orderStatus           OrderStatus     @default(pending)
+  mpPreferenceId        String?         @db.VarChar(150)
+  mpInitPoint           String?
+  mpPaymentId           String?         @db.VarChar(150)
+  createdAt             DateTime        @default(now())
+  updatedAt             DateTime        @updatedAt
+
+  items OrderItem[]
+
+  @@map("orders")
+}
+
+model OrderItem {
+  id                 Int      @id @default(autoincrement())
+  orderId            Int
+  flavorId           Int?
+  flavorNameSnapshot String   @db.VarChar(120)
+  boardsCount        Int
+  unitsCount         Int
+  boardPriceSnapshot Decimal  @db.Decimal(10, 2)
+  lineTotal          Decimal  @db.Decimal(10, 2)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  order  Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  flavor Flavor? @relation(fields: [flavorId], references: [id], onDelete: SetNull)
+
+  @@map("order_items")
+}
+
+model PushSubscription {
+  id          Int      @id @default(autoincrement())
+  adminUserId Int
+  endpoint    String   @unique
+  p256dh      String   @db.VarChar(255)
+  auth        String   @db.VarChar(255)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@map("push_subscriptions")
+}

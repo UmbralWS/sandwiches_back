@@ -1,8 +1,7 @@
 import { NextFunction, Request, Response } from 'express';
-import { Op } from 'sequelize';
+import { OrderStatus, PaymentStatus, Prisma } from '@prisma/client';
 import { z } from 'zod';
-import { sequelize } from '../config/database';
-import { Order, OrderItem, StoreSettings } from '../models';
+import { prisma } from '../config/prisma';
 import { AppError } from '../middlewares/errorHandler';
 import { calculateOrderQuote } from '../services/pricingService';
 import {
@@ -66,7 +65,7 @@ export async function createOrder(
 ): Promise<void> {
   try {
     const data = createOrderSchema.parse(req.body);
-    const settings = await StoreSettings.findOne();
+    const settings = await prisma.storeSettings.findFirst();
 
     if (data.paymentMode === 'deposit' && settings && !settings.allowDeposit) {
       throw new AppError('El pago con seña no está habilitado.');
@@ -85,56 +84,47 @@ export async function createOrder(
 
     const orderCode = generateOrderCode();
 
-    const createdOrder = await sequelize.transaction(async (t) => {
-      const order = await Order.create(
-        {
-          orderCode,
-          customerName: data.customerName,
-          customerPhone: data.customerPhone,
-          customerEmail: data.customerEmail || null,
-          deliveryType: data.deliveryType,
-          deliveryAddress:
-            data.deliveryType === 'delivery'
-              ? data.deliveryAddress ?? null
-              : null,
-          scheduledFor: data.scheduledFor,
-          basePreference: data.basePreference ?? null,
-          notes: data.notes ?? null,
-          sizeId: quote.sizeId,
-          sizeNameSnapshot: quote.sizeName,
-          cutId: null,
-          cutNameSnapshot: null,
-          unitsPerBoardSnapshot: quote.unitsPerBoard,
-          totalBoards: quote.totalBoards,
-          totalUnits: quote.totalUnits,
-          subtotal: quote.subtotal,
-          discountAmount: quote.discountAmount,
-          totalAmount: quote.totalAmount,
-          paymentMode: data.paymentMode,
-          amountToPay: quote.amountToPay,
-          paidAmount: 0,
-          paymentStatus: 'pending',
-          orderStatus: 'pending',
-        },
-        { transaction: t }
-      );
-
-      for (const item of quote.items) {
-        await OrderItem.create(
-          {
-            orderId: order.id,
+    const createdOrder = await prisma.order.create({
+      data: {
+        orderCode,
+        customerName: data.customerName,
+        customerPhone: data.customerPhone,
+        customerEmail: data.customerEmail || null,
+        deliveryType: data.deliveryType,
+        deliveryAddress:
+          data.deliveryType === 'delivery'
+            ? data.deliveryAddress ?? null
+            : null,
+        scheduledFor: data.scheduledFor,
+        basePreference: data.basePreference ?? null,
+        notes: data.notes ?? null,
+        sizeId: quote.sizeId,
+        sizeNameSnapshot: quote.sizeName,
+        cutId: null,
+        cutNameSnapshot: null,
+        unitsPerBoardSnapshot: quote.unitsPerBoard,
+        totalBoards: quote.totalBoards,
+        totalUnits: quote.totalUnits,
+        subtotal: quote.subtotal,
+        discountAmount: quote.discountAmount,
+        totalAmount: quote.totalAmount,
+        paymentMode: data.paymentMode,
+        amountToPay: quote.amountToPay,
+        paidAmount: 0,
+        paymentStatus: 'pending',
+        orderStatus: 'pending',
+        items: {
+          create: quote.items.map((item) => ({
             flavorId: item.flavorId,
             flavorNameSnapshot: item.flavorName,
             boardsCount: item.boardsCount,
             unitsCount: item.unitsCount,
             boardPriceSnapshot: item.boardPrice,
             lineTotal: item.lineTotal,
-          },
-          { transaction: t }
-        );
-      }
-
-      return order;
+          })),
+        },
+      },
+      include: { items: true },
     });
 
     const mpTitle = `${settings?.storeName ?? 'Sándwiches de Miga'} - Pedido ${orderCode} (${
@@ -149,23 +139,24 @@ export async function createOrder(
       customerEmail: data.customerEmail || null,
     });
 
-    if (mpResult.preferenceId || mpResult.initPoint) {
-      await createdOrder.update({
-        mpPreferenceId: mpResult.preferenceId,
-        mpInitPoint: mpResult.initPoint,
-      });
-    }
+    const finalOrder =
+      mpResult.preferenceId || mpResult.initPoint
+        ? await prisma.order.update({
+            where: { id: createdOrder.id },
+            data: {
+              mpPreferenceId: mpResult.preferenceId,
+              mpInitPoint: mpResult.initPoint,
+            },
+            include: { items: true },
+          })
+        : createdOrder;
 
-    const fullOrder = await Order.findByPk(createdOrder.id, {
-      include: [{ model: OrderItem, as: 'items' }],
-    });
-
-    notifyAdminsNewOrder(createdOrder).catch((err) => {
+    notifyAdminsNewOrder(finalOrder).catch((err) => {
       console.error('Error al enviar notificación push de pedido:', err);
     });
 
     res.status(201).json({
-      order: fullOrder,
+      order: finalOrder,
       mercadoPagoConfigured: mpResult.configured,
       initPoint: mpResult.initPoint,
     });
@@ -181,9 +172,9 @@ export async function getPublicOrderByCode(
 ): Promise<void> {
   try {
     const code = String(req.params.code);
-    const order = await Order.findOne({
+    const order = await prisma.order.findUnique({
       where: { orderCode: code },
-      include: [{ model: OrderItem, as: 'items' }],
+      include: { items: true },
     });
 
     if (!order) {
@@ -222,7 +213,7 @@ export async function mercadoPagoWebhook(
       return;
     }
 
-    const order = await Order.findOne({
+    const order = await prisma.order.findUnique({
       where: { orderCode: payment.external_reference },
     });
 
@@ -237,19 +228,25 @@ export async function mercadoPagoWebhook(
       const isFull =
         totalPaid >= Number(order.totalAmount) || order.paymentMode === 'full';
 
-      await order.update({
-        mpPaymentId: String(payment.id ?? paymentId),
-        paidAmount: totalPaid,
-        paymentStatus: isFull ? 'paid' : 'deposit_paid',
+      await prisma.order.update({
+        where: { id: order.id },
+        data: {
+          mpPaymentId: String(payment.id ?? paymentId),
+          paidAmount: totalPaid,
+          paymentStatus: isFull ? 'paid' : 'deposit_paid',
+        },
       });
     } else if (
       payment.status === 'rejected' ||
       payment.status === 'cancelled'
     ) {
       if (order.paymentStatus === 'pending') {
-        await order.update({
-          mpPaymentId: String(payment.id ?? paymentId),
-          paymentStatus: 'rejected',
+        await prisma.order.update({
+          where: { id: order.id },
+          data: {
+            mpPaymentId: String(payment.id ?? paymentId),
+            paymentStatus: 'rejected',
+          },
         });
       }
     }
@@ -267,31 +264,31 @@ export async function listAdminOrders(
 ): Promise<void> {
   try {
     const { orderStatus, paymentStatus, search } = req.query;
-    const where: Record<string, unknown> = {};
+    const where: Prisma.OrderWhereInput = {};
 
     if (orderStatus && typeof orderStatus === 'string' && orderStatus !== 'all') {
-      where.orderStatus = orderStatus;
+      where.orderStatus = orderStatus as OrderStatus;
     }
     if (
       paymentStatus &&
       typeof paymentStatus === 'string' &&
       paymentStatus !== 'all'
     ) {
-      where.paymentStatus = paymentStatus;
+      where.paymentStatus = paymentStatus as PaymentStatus;
     }
     if (search && typeof search === 'string' && search.trim()) {
-      const term = `%${search.trim()}%`;
-      where[Op.or as unknown as string] = [
-        { orderCode: { [Op.iLike]: term } },
-        { customerName: { [Op.iLike]: term } },
-        { customerPhone: { [Op.iLike]: term } },
+      const term = search.trim();
+      where.OR = [
+        { orderCode: { contains: term, mode: 'insensitive' } },
+        { customerName: { contains: term, mode: 'insensitive' } },
+        { customerPhone: { contains: term, mode: 'insensitive' } },
       ];
     }
 
-    const orders = await Order.findAll({
+    const orders = await prisma.order.findMany({
       where,
-      include: [{ model: OrderItem, as: 'items' }],
-      order: [['createdAt', 'DESC']],
+      include: { items: true },
+      orderBy: { createdAt: 'desc' },
     });
 
     res.json(orders);
@@ -316,14 +313,17 @@ export async function updateAdminOrderStatus(
   next: NextFunction
 ): Promise<void> {
   try {
-    const order = await Order.findByPk(Number(req.params.id), {
-      include: [{ model: OrderItem, as: 'items' }],
-    });
-    if (!order) throw new AppError('Pedido no encontrado.', 404);
+    const id = Number(req.params.id);
+    const existing = await prisma.order.findUnique({ where: { id } });
+    if (!existing) throw new AppError('Pedido no encontrado.', 404);
 
     const { orderStatus } = updateOrderStatusSchema.parse(req.body);
-    await order.update({ orderStatus });
-    res.json(order);
+    const updated = await prisma.order.update({
+      where: { id },
+      data: { orderStatus },
+      include: { items: true },
+    });
+    res.json(updated);
   } catch (err) {
     next(err);
   }
@@ -340,9 +340,8 @@ export async function updateAdminPaymentStatus(
   next: NextFunction
 ): Promise<void> {
   try {
-    const order = await Order.findByPk(Number(req.params.id), {
-      include: [{ model: OrderItem, as: 'items' }],
-    });
+    const id = Number(req.params.id);
+    const order = await prisma.order.findUnique({ where: { id } });
     if (!order) throw new AppError('Pedido no encontrado.', 404);
 
     const data = updatePaymentStatusSchema.parse(req.body);
@@ -360,11 +359,15 @@ export async function updateAdminPaymentStatus(
       paidAmount = 0;
     }
 
-    await order.update({
-      paymentStatus: data.paymentStatus,
-      paidAmount,
+    const updated = await prisma.order.update({
+      where: { id },
+      data: {
+        paymentStatus: data.paymentStatus,
+        paidAmount,
+      },
+      include: { items: true },
     });
-    res.json(order);
+    res.json(updated);
   } catch (err) {
     next(err);
   }
@@ -377,14 +380,14 @@ export async function getProductionSummary(
 ): Promise<void> {
   try {
     const includePending = req.query.includePending !== 'false';
-    const statuses = includePending
+    const statuses: OrderStatus[] = includePending
       ? ['pending', 'preparing', 'ready']
       : ['preparing'];
 
-    const orders = await Order.findAll({
-      where: { orderStatus: { [Op.in]: statuses } },
-      include: [{ model: OrderItem, as: 'items' }],
-      order: [['scheduledFor', 'ASC']],
+    const orders = await prisma.order.findMany({
+      where: { orderStatus: { in: statuses } },
+      include: { items: true },
+      orderBy: { scheduledFor: 'asc' },
     });
 
     interface ProductionRow {
@@ -399,8 +402,7 @@ export async function getProductionSummary(
     const summaryMap = new Map<string, ProductionRow>();
 
     for (const order of orders) {
-      const items = (order as unknown as { items: OrderItem[] }).items ?? [];
-      for (const item of items) {
+      for (const item of order.items) {
         const key = `${order.sizeNameSnapshot}__${item.flavorNameSnapshot}`;
         const existing = summaryMap.get(key);
         if (existing) {
@@ -437,8 +439,8 @@ export async function getSalesMetrics(
   next: NextFunction
 ): Promise<void> {
   try {
-    const orders = await Order.findAll({
-      where: { orderStatus: { [Op.ne]: 'cancelled' } },
+    const orders = await prisma.order.findMany({
+      where: { orderStatus: { not: 'cancelled' } },
     });
 
     const now = new Date();
@@ -453,7 +455,7 @@ export async function getSalesMetrics(
     let monthSales = 0;
     let totalCollected = 0;
     let pendingBalance = 0;
-    let totalOrders = orders.length;
+    const totalOrders = orders.length;
     let pendingOrders = 0;
 
     for (const order of orders) {
