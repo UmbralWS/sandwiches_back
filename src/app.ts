@@ -7,6 +7,21 @@ import routes from './routes';
 import { errorHandler } from './middlewares/errorHandler';
 
 const app = express();
+app.set('trust proxy', 1);
+
+app.use((req, _res, next) => {
+  const forwarded = req.headers['x-forwarded-for'];
+  const rawIp = Array.isArray(forwarded)
+    ? forwarded[0]
+    : typeof forwarded === 'string'
+      ? forwarded.split(',')[0].trim()
+      : req.ip || req.socket.remoteAddress || 'desconocida';
+  const origin = req.headers.origin || req.headers.referer || 'directo';
+  console.log(
+    `[${new Date().toISOString()}] ${req.method} ${req.originalUrl} | IP: ${rawIp} | Origin: ${origin}`
+  );
+  next();
+});
 
 const allowedOrigins = env.frontendUrl
   .split(',')
