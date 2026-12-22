@@ -165,6 +165,51 @@ export async function createOrder(
   }
 }
 
+async function syncOrderWithPaymentId(orderId: number, paymentId: string) {
+  const order = await prisma.order.findUnique({
+    where: { id: orderId },
+    include: { items: true },
+  });
+  if (!order) return null;
+
+  const payment = await fetchPaymentDetails(paymentId);
+  if (!payment || payment.external_reference !== order.orderCode) {
+    return order;
+  }
+
+  if (payment.status === 'approved') {
+    const paidNow = Number(payment.transaction_amount ?? order.amountToPay);
+    const totalPaid = Math.max(Number(order.paidAmount), paidNow);
+    const isFull =
+      totalPaid >= Number(order.totalAmount) || order.paymentMode === 'full';
+
+    return prisma.order.update({
+      where: { id: order.id },
+      data: {
+        mpPaymentId: String(payment.id ?? paymentId),
+        paidAmount: totalPaid,
+        paymentStatus: isFull ? 'paid' : 'deposit_paid',
+      },
+      include: { items: true },
+    });
+  }
+
+  if (payment.status === 'rejected' || payment.status === 'cancelled') {
+    if (order.paymentStatus === 'pending') {
+      return prisma.order.update({
+        where: { id: order.id },
+        data: {
+          mpPaymentId: String(payment.id ?? paymentId),
+          paymentStatus: 'rejected',
+        },
+        include: { items: true },
+      });
+    }
+  }
+
+  return order;
+}
+
 export async function getPublicOrderByCode(
   req: Request,
   res: Response,
@@ -172,13 +217,23 @@ export async function getPublicOrderByCode(
 ): Promise<void> {
   try {
     const code = String(req.params.code);
-    const order = await prisma.order.findUnique({
+    let order = await prisma.order.findUnique({
       where: { orderCode: code },
       include: { items: true },
     });
 
     if (!order) {
       throw new AppError('No encontramos un pedido con ese código.', 404);
+    }
+
+    const paymentId =
+      (req.query.payment_id as string) || (req.query.collection_id as string);
+
+    if (paymentId && order.paymentStatus === 'pending') {
+      const synced = await syncOrderWithPaymentId(order.id, String(paymentId));
+      if (synced) {
+        order = synced;
+      }
     }
 
     res.json(order);
@@ -222,34 +277,7 @@ export async function mercadoPagoWebhook(
       return;
     }
 
-    if (payment.status === 'approved') {
-      const paidNow = Number(payment.transaction_amount ?? order.amountToPay);
-      const totalPaid = Math.max(Number(order.paidAmount), paidNow);
-      const isFull =
-        totalPaid >= Number(order.totalAmount) || order.paymentMode === 'full';
-
-      await prisma.order.update({
-        where: { id: order.id },
-        data: {
-          mpPaymentId: String(payment.id ?? paymentId),
-          paidAmount: totalPaid,
-          paymentStatus: isFull ? 'paid' : 'deposit_paid',
-        },
-      });
-    } else if (
-      payment.status === 'rejected' ||
-      payment.status === 'cancelled'
-    ) {
-      if (order.paymentStatus === 'pending') {
-        await prisma.order.update({
-          where: { id: order.id },
-          data: {
-            mpPaymentId: String(payment.id ?? paymentId),
-            paymentStatus: 'rejected',
-          },
-        });
-      }
-    }
+    await syncOrderWithPaymentId(order.id, String(paymentId));
 
     res.status(200).json({ received: true });
   } catch (err) {
